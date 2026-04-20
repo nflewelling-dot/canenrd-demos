@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Leveraged Gravity — Unified Geometric Visualization</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #08080c;
+    --text: #e8e4dc;
+    --dim: #5a5650;
+    --accent: #c9a55a;
+    --sine: #TEMPSWAP;
+    --spiral: #TEMPSWAP2;
+    --grid: rgba(200,190,170,0.04);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    text-align: center;
+    padding: 0.8rem 1rem 0.5rem;
+    border-bottom: 1px solid rgba(200,190,170,0.06);
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-family: 'Instrument Serif', serif;
+    font-size: 1.5rem;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
+
+  header p {
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .canvas-wrap canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+    padding: 0.6rem;
+    border-top: 1px solid rgba(200,190,170,0.06);
+    background: #0a0a10;
+    flex-shrink: 0;
+  }
+
+  .controls button {
+    background: none;
+    border: 1px solid rgba(200,190,170,0.15);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    padding: 0.3rem 0.8rem;
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    transition: all 0.2s;
+  }
+
+  .controls button:hover { border-color: var(--accent); color: var(--accent); }
+  .controls button.active { background: var(--accent); color: #08080c; border-color: var(--accent); }
+
+  .readout {
+    font-size: 0.65rem;
+    color: var(--dim);
+    text-align: center;
+    min-width: 160px;
+    line-height: 1.5;
+  }
+
+  .readout .val {
+    color: var(--accent);
+    font-size: 0.95rem;
+    font-weight: 500;
+  }
+
+  .info-strip {
+    display: flex;
+    justify-content: center;
+    gap: 2.5rem;
+    padding: 0.5rem;
+    background: #0a0a10;
+    border-top: 1px solid rgba(200,190,170,0.04);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .info-strip span {
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.08em;
+  }
+
+  .info-strip em {
+    font-style: normal;
+    color: var(--accent);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Leveraged Gravity</h1>
+  <p>Unified Geometric Torque Visualization</p>
+</header>
+
+<div class="canvas-wrap">
+  <canvas id="main"></canvas>
+</div>
+
+<div class="controls">
+  <button id="btnPlay" class="active" onclick="playing=true;this.classList.add('active');btnPause.classList.remove('active')">▶ Play</button>
+  <button id="btnPause" onclick="playing=false;this.classList.add('active');btnPlay.classList.remove('active')">❚❚ Pause</button>
+  <button id="btnSlow" onclick="speed=0.35;this.classList.add('active');btnFast.classList.remove('active')">Slow</button>
+  <button id="btnFast" class="active" onclick="speed=1;this.classList.add('active');btnSlow.classList.remove('active')">1×</button>
+  <div class="readout">
+    θ = <span class="val" id="rAngle">0°</span>&ensp;
+    sin θ = <span class="val" id="rSin">0.000</span>&ensp;
+    avg = <span class="val">2/π</span>
+  </div>
+</div>
+
+<div class="info-strip">
+  <span><em>τ = mgL·sin(θ)</em> &ensp;Instantaneous torque</span>
+  <span><em>2/π ≈ 0.6366</em> &ensp;Mean leverage over π</span>
+  <span><em>sin 45° ≈ 0.707</em> &ensp;Not 0.5</span>
+  <span><em>η ≈ 97-99%</em> &ensp;Measured efficiency</span>
+  <span><em>1:4 chain ratio</em> &ensp;Lever → Sheave</span>
+</div>
+
+<script>
+const canvas = document.getElementById('main');
+const ctx = canvas.getContext('2d');
+let dpr = devicePixelRatio || 1;
+let W, H;
+
+let angle = 0;
+let playing = true;
+let speed = 1;
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  W = rect.width * dpr;
+  H = rect.height * dpr;
+  canvas.width = W;
+  canvas.height = H;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ============================================================
+// UNIFIED SCALE:
+// One "unit" = the lever arm radius R
+// The circle has radius R
+// The sine wave has amplitude R
+// The spiral sheave has max radius proportional to R
+// Everything shares the same vertical scale
+// ============================================================
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // ---- LAYOUT ----
+  // Top row: circle on left, sine wave extending right (both amplitude = R)
+  // Bottom row: spiral sheave centered under circle, energy bars on right
+  const topH = H * 0.55;
+  const botH = H * 0.45;
+  const botTop = topH;
+
+  // Unified radius
+  const R = Math.min(topH * 0.40, W * 0.14);
+
+  // Circle center
+  const cCx = W * 0.18;
+  const cCy = topH * 0.50;
+
+  // Wave starts right at the circle's right edge
+  const wLeft = cCx + R + R * 0.08;  // small gap
+  const wRight = W * 0.95;
+  const wWidth = wRight - wLeft;
+  const wCy = cCy;  // SAME vertical center as circle
+  const wAmp = R;   // SAME amplitude as circle radius
+
+  // Spiral sheave center (below circle, same horizontal center)
+  const sCx = cCx;
+  const sCy = botTop + botH * 0.50;
+  const sR = R * 0.65; // slightly smaller for clarity
+
+  // Energy accounting (bottom right area)
+  const eCx = W * 0.68;
+
+  const sinVal = Math.sin(angle);
+  const currentDeg = angle * 180 / Math.PI;
+
+  // ============================================================
+  // BACKGROUND GRID
+  // ============================================================
+  ctx.strokeStyle = 'rgba(200,190,170,0.03)';
+  ctx.lineWidth = dpr;
+  const gridSpacing = R * 0.5;
+  for (let x = cCx % gridSpacing; x < W; x += gridSpacing) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = cCy % gridSpacing; y < H; y += gridSpacing) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // ============================================================
+  // CONNECTING LINE: circle center-Y to wave center-Y
+  // (they're the same, so draw the shared horizontal axis)
+  // ============================================================
+  ctx.strokeStyle = 'rgba(200,190,170,0.06)';
+  ctx.lineWidth = dpr;
+  ctx.beginPath();
+  ctx.moveTo(cCx - R * 1.3, cCy);
+  ctx.lineTo(wRight, cCy);
+  ctx.stroke();
+
+  // Vertical axis through circle
+  ctx.beginPath();
+  ctx.moveTo(cCx, cCy - R * 1.3);
+  ctx.lineTo(cCx, cCy + R * 1.3);
+  ctx.stroke();
+
+  // ============================================================
+  // ROTATING CIRCLE
+  // ============================================================
+
+  // Circle path
+  ctx.strokeStyle = 'rgba(200,190,170,0.10)';
+  ctx.lineWidth = dpr;
+  ctx.beginPath();
+  ctx.arc(cCx, cCy, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Swept arc fill
+  const vAngle = -Math.PI / 2 + angle;
+  ctx.fillStyle = 'rgba(201,165,90,0.05)';
+  ctx.beginPath();
+  ctx.moveTo(cCx, cCy);
+  ctx.arc(cCx, cCy, R, -Math.PI / 2, vAngle, false);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lever arm
+  const tipX = cCx + R * Math.cos(vAngle);
+  const tipY = cCy + R * Math.sin(vAngle);
+  ctx.strokeStyle = '#e8e4dc';
+  ctx.lineWidth = 2.5 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(cCx, cCy);
+  ctx.lineTo(tipX, tipY);
+  ctx.stroke();
+
+  // Pivot
+  ctx.fillStyle = '#5a5650';
+  ctx.beginPath();
+  ctx.arc(cCx, cCy, 3 * dpr, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mass
+  ctx.fillStyle = '#5d8dd4';
+  ctx.beginPath();
+  ctx.arc(tipX, tipY, 6 * dpr, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gravity arrow
+  ctx.strokeStyle = 'rgba(93,141,212,0.25)';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY + 8 * dpr);
+  ctx.lineTo(tipX, tipY + R * 0.35);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(93,141,212,0.25)';
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY + R * 0.40);
+  ctx.lineTo(tipX - 3 * dpr, tipY + R * 0.33);
+  ctx.lineTo(tipX + 3 * dpr, tipY + R * 0.33);
+  ctx.fill();
+
+  // sin(θ) HORIZONTAL projection line from tip to the wave
+  // This is the KEY visual link — the tip's vertical offset from center
+  // equals the sine wave's value
+  const sinProjectY = cCy - R * sinVal;  // vertical position of sin(θ)
+
+  // Horizontal dashed line from lever tip to the wave dot
+  const waveDotX = wLeft + (currentDeg / 180) * wWidth;
+  ctx.strokeStyle = 'rgba(201,165,90,0.25)';
+  ctx.lineWidth = dpr;
+  ctx.setLineDash([4 * dpr, 3 * dpr]);
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(waveDotX, sinProjectY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Vertical projection line in circle showing sin component
+  ctx.strokeStyle = 'rgba(201,165,90,0.35)';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.setLineDash([3 * dpr, 3 * dpr]);
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(tipX, cCy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Angle arc
+  ctx.strokeStyle = 'rgba(201,165,90,0.4)';
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.beginPath();
+  ctx.arc(cCx, cCy, R * 0.2, -Math.PI / 2, vAngle, false);
+  ctx.stroke();
+
+  // Angle label
+  ctx.fillStyle = 'rgba(201,165,90,0.6)';
+  ctx.font = `${9 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'center';
+  const la = -Math.PI / 2 + angle * 0.5;
+  ctx.fillText(`${currentDeg.toFixed(0)}°`, cCx + R * 0.32 * Math.cos(la), cCy + R * 0.32 * Math.sin(la) + 3 * dpr);
+
+  // Circle label
+  ctx.fillStyle = '#5a5650';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'center';
+  ctx.fillText('LEVER ARM', cCx, cCy + R * 1.35);
+  ctx.fillText('L = 69 cm', cCx, cCy + R * 1.35 + 11 * dpr);
+
+  // ============================================================
+  // SINE WAVEFORM (same scale as circle)
+  // ============================================================
+
+  // Ghost full curve
+  ctx.strokeStyle = 'rgba(93,141,212,0.10)';
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.beginPath();
+  for (let i = 0; i <= 180; i++) {
+    const x = wLeft + (i / 180) * wWidth;
+    const y = wCy - wAmp * Math.sin(i * Math.PI / 180);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Fill under active portion
+  ctx.fillStyle = 'rgba(93,141,212,0.04)';
+  ctx.beginPath();
+  ctx.moveTo(wLeft, wCy);
+  for (let i = 0; i <= currentDeg; i++) {
+    const x = wLeft + (i / 180) * wWidth;
+    const y = wCy - wAmp * Math.sin(i * Math.PI / 180);
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(waveDotX, wCy);
+  ctx.closePath();
+  ctx.fill();
+
+  // Active curve
+  ctx.strokeStyle = '#5d8dd4';
+  ctx.lineWidth = 2.5 * dpr;
+  ctx.beginPath();
+  for (let i = 0; i <= currentDeg; i++) {
+    const x = wLeft + (i / 180) * wWidth;
+    const y = wCy - wAmp * Math.sin(i * Math.PI / 180);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // 2/π average line (SAME SCALE)
+  const avgLineY = wCy - wAmp * (2 / Math.PI);
+  ctx.strokeStyle = 'rgba(201,165,90,0.5)';
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.setLineDash([5 * dpr, 4 * dpr]);
+  ctx.beginPath();
+  ctx.moveTo(wLeft, avgLineY);
+  ctx.lineTo(wRight, avgLineY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Also draw the average line extending into the circle
+  ctx.strokeStyle = 'rgba(201,165,90,0.15)';
+  ctx.setLineDash([3 * dpr, 4 * dpr]);
+  ctx.beginPath();
+  ctx.moveTo(cCx - R * 1.2, avgLineY);
+  ctx.lineTo(wLeft, avgLineY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Average label
+  ctx.fillStyle = 'rgba(201,165,90,0.7)';
+  ctx.font = `${9 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'right';
+  ctx.fillText('2/π ≈ 0.637', wRight, avgLineY - 5 * dpr);
+
+  // Current dot on wave
+  ctx.fillStyle = '#5d8dd4';
+  ctx.beginPath();
+  ctx.arc(waveDotX, sinProjectY, 5 * dpr, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Glow on dot
+  ctx.fillStyle = 'rgba(93,141,212,0.15)';
+  ctx.beginPath();
+  ctx.arc(waveDotX, sinProjectY, 12 * dpr, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Degree markers on wave
+  ctx.fillStyle = '#3a3830';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'center';
+  for (let d = 0; d <= 180; d += 45) {
+    const x = wLeft + (d / 180) * wWidth;
+    ctx.fillText(`${d}°`, x, wCy + wAmp * 0.12 + 12 * dpr);
+    // Tick
+    ctx.strokeStyle = 'rgba(200,190,170,0.06)';
+    ctx.lineWidth = dpr;
+    ctx.beginPath();
+    ctx.moveTo(x, wCy - wAmp * 1.1);
+    ctx.lineTo(x, wCy + wAmp * 0.1);
+    ctx.stroke();
+  }
+
+  // 45° special marker
+  const m45x = wLeft + (45 / 180) * wWidth;
+  const m45y = wCy - wAmp * Math.sin(Math.PI / 4);
+  ctx.fillStyle = 'rgba(200,190,170,0.3)';
+  ctx.font = `${8 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'left';
+  ctx.fillText('← 0.707 at 45°', m45x + 6 * dpr, m45y + 3 * dpr);
+
+  // Y axis labels for wave
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${8 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'right';
+  ctx.fillText('1.0', wLeft - 6 * dpr, wCy - wAmp + 3 * dpr);
+  ctx.fillText('0', wLeft - 6 * dpr, wCy + 3 * dpr);
+
+  // Waveform label
+  ctx.fillStyle = '#5d8dd4';
+  ctx.font = `${9 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'left';
+  ctx.fillText('τ(θ) = mgL · sin(θ)', wLeft + 4 * dpr, wCy - wAmp - 10 * dpr);
+
+  // sin(θ) value marker on the right edge of circle
+  ctx.fillStyle = 'rgba(201,165,90,0.5)';
+  ctx.font = `${9 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'right';
+  const sinLabel = sinVal.toFixed(3);
+  ctx.fillText(sinLabel, cCx + R * 1.25, sinProjectY + 3 * dpr);
+
+  // ============================================================
+  // DIVIDER
+  // ============================================================
+  ctx.strokeStyle = 'rgba(200,190,170,0.05)';
+  ctx.lineWidth = dpr;
+  ctx.beginPath();
+  ctx.moveTo(0, botTop);
+  ctx.lineTo(W, botTop);
+  ctx.stroke();
+
+  // ============================================================
+  // SPIRAL SHEAVE (bottom left, proportional to circle)
+  // ============================================================
+
+  ctx.fillStyle = '#3a3830';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'left';
+  ctx.fillText('SPIRAL WINDING SHEAVE', W * 0.03, botTop + 14 * dpr);
+  ctx.fillText('r(φ) ∝ sin(θ)  ·  1:4 ratio', W * 0.03, botTop + 25 * dpr);
+
+  // Ghost full spiral (2 turns = 720°)
+  ctx.strokeStyle = 'rgba(212,93,93,0.08)';
+  ctx.lineWidth = dpr;
+  ctx.beginPath();
+  for (let i = 0; i <= 720; i++) {
+    const phi = i * Math.PI / 180;
+    const thetaE = phi / 4;
+    const r = sR * 0.12 + sR * 0.88 * Math.sin(thetaE);
+    const x = sCx + r * Math.cos(phi);
+    const y = sCy + r * Math.sin(phi);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Active spiral
+  const sheaveDegs = Math.min(currentDeg * 4, 720);
+  ctx.strokeStyle = '#d45d5d';
+  ctx.lineWidth = 2.5 * dpr;
+  ctx.beginPath();
+  for (let i = 0; i <= sheaveDegs; i++) {
+    const phi = i * Math.PI / 180;
+    const thetaE = phi / 4;
+    const r = sR * 0.12 + sR * 0.88 * Math.sin(thetaE);
+    const x = sCx + r * Math.cos(phi);
+    const y = sCy + r * Math.sin(phi);
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Sheave center
+  ctx.fillStyle = '#5a5650';
+  ctx.beginPath();
+  ctx.arc(sCx, sCy, 3 * dpr, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Current wind point
+  if (sheaveDegs > 0) {
+    const phi = sheaveDegs * Math.PI / 180;
+    const thetaE = phi / 4;
+    const r = sR * 0.12 + sR * 0.88 * Math.sin(thetaE);
+    const px = sCx + r * Math.cos(phi);
+    const py = sCy + r * Math.sin(phi);
+    ctx.fillStyle = '#d45d5d';
+    ctx.beginPath();
+    ctx.arc(px, py, 4 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+    // Glow
+    ctx.fillStyle = 'rgba(212,93,93,0.15)';
+    ctx.beginPath();
+    ctx.arc(px, py, 10 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sheave info
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'center';
+  ctx.fillText(`${sheaveDegs.toFixed(0)}° / 720°`, sCx, sCy + sR + 14 * dpr);
+
+  // ============================================================
+  // ENERGY BARS (bottom right)
+  // ============================================================
+
+  const fraction = (1 - Math.cos(angle)) / 2;
+  const barLeft = W * 0.45;
+  const barW = W * 0.09;
+  const barMaxH = botH * 0.60;
+  const barBot = botTop + botH * 0.85;
+  const barGap = W * 0.06;
+
+  // Input bar
+  const inH = barMaxH * fraction;
+  const inX = barLeft;
+  ctx.fillStyle = 'rgba(93,141,212,0.10)';
+  ctx.fillRect(inX, barBot - inH, barW, inH);
+  ctx.strokeStyle = 'rgba(93,141,212,0.5)';
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.strokeRect(inX, barBot - inH, barW, inH);
+
+  // Output bar (97%)
+  const outH = barMaxH * fraction * 0.97;
+  const outX = inX + barW + barGap;
+  ctx.fillStyle = 'rgba(212,93,93,0.10)';
+  ctx.fillRect(outX, barBot - outH, barW, outH);
+  ctx.strokeStyle = 'rgba(212,93,93,0.5)';
+  ctx.lineWidth = 1.2 * dpr;
+  ctx.strokeRect(outX, barBot - outH, barW, outH);
+
+  // Loss sliver on output bar
+  const lossH = inH - outH;
+  if (lossH > 1) {
+    ctx.fillStyle = 'rgba(200,190,170,0.08)';
+    ctx.fillRect(outX, barBot - inH, barW, lossH);
+  }
+
+  // Labels
+  ctx.font = `${8 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(93,141,212,0.6)';
+  ctx.fillText('INPUT', inX + barW / 2, botTop + 14 * dpr);
+  ctx.fillText('mgh↓', inX + barW / 2, botTop + 25 * dpr);
+
+  ctx.fillStyle = 'rgba(212,93,93,0.6)';
+  ctx.fillText('OUTPUT', outX + barW / 2, botTop + 14 * dpr);
+  ctx.fillText('mgh↑', outX + barW / 2, botTop + 25 * dpr);
+
+  // Percentages
+  ctx.font = `${10 * dpr}px "DM Mono"`;
+  ctx.fillStyle = '#5d8dd4';
+  ctx.fillText(`${(fraction * 100).toFixed(0)}%`, inX + barW / 2, barBot + 16 * dpr);
+  ctx.fillStyle = '#d45d5d';
+  ctx.fillText(`${(fraction * 97).toFixed(0)}%`, outX + barW / 2, barBot + 16 * dpr);
+
+  // Arrow and loss label
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.fillText('~3% loss', inX + barW + barGap / 2, barBot - barMaxH * 0.5);
+  ctx.fillText('(friction)', inX + barW + barGap / 2, barBot - barMaxH * 0.5 + 11 * dpr);
+
+  // ============================================================
+  // MEASUREMENT DATA (bottom far right)
+  // ============================================================
+
+  const dataX = W * 0.74;
+  const dataY = botTop + 18 * dpr;
+  const lineH = 12 * dpr;
+
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.textAlign = 'left';
+  ctx.fillText('MEASURED DATA (3/02/2022)', dataX, dataY);
+  
+  ctx.fillStyle = '#6a6660';
+  ctx.fillText('Input:  155.7→98.0 cm  Δh = 57.7 cm', dataX, dataY + lineH * 1.5);
+  ctx.fillText('Output:  28.1→85.0 cm  Δh = 56.9 cm', dataX, dataY + lineH * 2.5);
+  
+  ctx.fillStyle = '#c9a55a';
+  ctx.font = `${9 * dpr}px "DM Mono"`;
+  ctx.fillText('η = 56.9/57.7 = 98.6%', dataX, dataY + lineH * 4);
+
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.fillText('APPARATUS', dataX, dataY + lineH * 5.5);
+  ctx.fillStyle = '#6a6660';
+  ctx.fillText('Lever: 69 cm  ·  CW: 985 g', dataX, dataY + lineH * 6.5);
+  ctx.fillText('Mass: 15-20 lbs  ·  Ratio: 1:4', dataX, dataY + lineH * 7.5);
+  ctx.fillText('Sheave: plywood + screws (tuned)', dataX, dataY + lineH * 8.5);
+
+  ctx.fillStyle = '#4a4840';
+  ctx.font = `${7 * dpr}px "DM Mono"`;
+  ctx.fillText('VERDICT', dataX, dataY + lineH * 10);
+  ctx.fillStyle = '#6a6660';
+  ctx.fillText('✓ Energy conservation confirmed', dataX, dataY + lineH * 11);
+  ctx.fillText('✓ Geometric impedance matching', dataX, dataY + lineH * 12);
+  ctx.fillText('✓ 2/π mean leverage demonstrated', dataX, dataY + lineH * 13);
+}
+
+// ============================================================
+// LOOP
+// ============================================================
+function loop() {
+  if (playing) {
+    angle += 0.007 * speed;
+    if (angle > Math.PI) angle = 0;
+  }
+
+  draw();
+
+  document.getElementById('rAngle').textContent = (angle * 180 / Math.PI).toFixed(1) + '°';
+  document.getElementById('rSin').textContent = Math.sin(angle).toFixed(4);
+
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>
